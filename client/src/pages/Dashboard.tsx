@@ -757,6 +757,20 @@ export default function Dashboard() {
                                 onClick={async () => {
                                   const token = localStorage.getItem('token');
                                   if (!token) return;
+
+                                  let payload: any = { status: nextAction.nextStatus };
+
+                                  // Delivered requires the buyer's 4-digit delivery PIN
+                                  if (nextAction.nextStatus === 'delivered') {
+                                    const pin = window.prompt('Enter the 4-digit delivery PIN from the buyer:', '');
+                                    if (pin === null) return;
+                                    if (!/^\d{4}$/.test(pin.trim())) {
+                                      alert('Delivery PIN must be exactly 4 digits.');
+                                      return;
+                                    }
+                                    payload = { status: 'delivered', proof: { pinLast4: pin.trim() } };
+                                  }
+
                                   const res = await fetch(`/api/orders/${order._id}/status`, {
                                     method: 'PATCH',
                                     headers: {
@@ -764,10 +778,13 @@ export default function Dashboard() {
                                       'Authorization': `Bearer ${token}`,
                                       'x-active-role': 'driver'
                                     },
-                                    body: JSON.stringify({ status: nextAction.nextStatus })
+                                    body: JSON.stringify(payload)
                                   });
+                                  const data = await res.json().catch(() => null);
                                   if (res.ok) {
-                                    fetchUserData(); 
+                                    fetchUserData();
+                                  } else {
+                                    alert(data?.error || 'Failed to update order status');
                                   }
                                 }}
                                 className="bg-primary text-white px-4 py-2 rounded-xl text-sm font-bold active:scale-95 transition-transform"
