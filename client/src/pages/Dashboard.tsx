@@ -100,6 +100,10 @@ export default function Dashboard() {
   // --- DRIVER STATE ---
   const [driverOverview, setDriverOverview] = useState<DriverOverview | null>(null);
   const [, setDriverGoalInput] = useState("");
+  const [deliveryPinOrder, setDeliveryPinOrder] = useState<{ _id: string; ref: string } | null>(null);
+  const [pinInput, setPinInput] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinSubmitting, setPinSubmitting] = useState(false);
 
   // --- MARKETER STATE ---
   const [products, setProducts] = useState<any[]>([]);
@@ -191,6 +195,59 @@ export default function Dashboard() {
       });
     } catch (err) {
       console.error('Failed to update driver location:', err);
+    }
+  };
+
+  const updateOrderStatus = async (orderId: string, payload: any): Promise<{ ok: boolean; error?: string }> => {
+    const token = localStorage.getItem('token');
+    if (!token) return { ok: false, error: 'Not authenticated' };
+
+    try {
+      const res = await fetch(`/api/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'x-active-role': 'driver'
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        fetchUserData();
+        return { ok: true };
+      }
+      return { ok: false, error: data?.error || 'Failed to update order status' };
+    } catch (err: any) {
+      return { ok: false, error: err.message || 'Failed to update order status' };
+    }
+  };
+
+  const openPinModal = (order: DriverOrder) => {
+    setDeliveryPinOrder({ _id: order._id, ref: order._id.slice(-6).toUpperCase() });
+    setPinInput("");
+    setPinError(null);
+  };
+
+  const submitDeliveryPin = async () => {
+    if (!deliveryPinOrder) return;
+    if (!/^\d{4}$/.test(pinInput.trim())) {
+      setPinError("PIN must be exactly 4 digits.");
+      return;
+    }
+
+    setPinSubmitting(true);
+    setPinError(null);
+    const result = await updateOrderStatus(deliveryPinOrder._id, {
+      status: 'delivered',
+      proof: { pinLast4: pinInput.trim() },
+    });
+    setPinSubmitting(false);
+
+    if (result.ok) {
+      setDeliveryPinOrder(null);
+    } else {
+      setPinError(result.error || "Incorrect PIN. Ask the buyer for their 4-digit delivery PIN.");
     }
   };
 
@@ -754,37 +811,14 @@ export default function Dashboard() {
                             </div>
                             {nextAction && (
                               <button
-                                onClick={async () => {
-                                  const token = localStorage.getItem('token');
-                                  if (!token) return;
-
-                                  let payload: any = { status: nextAction.nextStatus };
-
-                                  // Delivered requires the buyer's 4-digit delivery PIN
+                                onClick={() => {
                                   if (nextAction.nextStatus === 'delivered') {
-                                    const pin = window.prompt('Enter the 4-digit delivery PIN from the buyer:', '');
-                                    if (pin === null) return;
-                                    if (!/^\d{4}$/.test(pin.trim())) {
-                                      alert('Delivery PIN must be exactly 4 digits.');
-                                      return;
-                                    }
-                                    payload = { status: 'delivered', proof: { pinLast4: pin.trim() } };
-                                  }
-
-                                  const res = await fetch(`/api/orders/${order._id}/status`, {
-                                    method: 'PATCH',
-                                    headers: {
-                                      'Content-Type': 'application/json',
-                                      'Authorization': `Bearer ${token}`,
-                                      'x-active-role': 'driver'
-                                    },
-                                    body: JSON.stringify(payload)
-                                  });
-                                  const data = await res.json().catch(() => null);
-                                  if (res.ok) {
-                                    fetchUserData();
+                                    openPinModal(order);
                                   } else {
-                                    alert(data?.error || 'Failed to update order status');
+                                    void (async () => {
+                                      const result = await updateOrderStatus(order._id, { status: nextAction.nextStatus });
+                                      if (!result.ok) alert(result.error);
+                                    })();
                                   }
                                 }}
                                 className="bg-primary text-white px-4 py-2 rounded-xl text-sm font-bold active:scale-95 transition-transform"
@@ -833,23 +867,8 @@ export default function Dashboard() {
                             </p>
                             <button
                               onClick={async () => {
-                                const token = localStorage.getItem('token');
-                                if (!token) return;
-                                const res = await fetch(`/api/orders/${order._id}/status`, {
-                                  method: 'PATCH',
-                                  headers: {
-                                    'Content-Type': 'application/json',
-                                    'Authorization': `Bearer ${token}`,
-                                    'x-active-role': 'driver'
-                                  },
-                                  body: JSON.stringify({ status: 'claimed' })
-                                });
-                                const data = await res.json().catch(() => null);
-                                if (res.ok) {
-                                  fetchUserData();
-                                } else {
-                                  alert(data?.error || 'Failed to claim order');
-                                }
+                                const result = await updateOrderStatus(order._id, { status: 'claimed' });
+                                if (!result.ok) alert(result.error);
                               }}
                               className="bg-primary text-white px-4 py-2 rounded-xl text-sm font-bold active:scale-95 transition-transform"
                             >
@@ -949,6 +968,58 @@ export default function Dashboard() {
           </div>
         )}
       </main>
+
+      {/* DELIVERY PIN MODAL */}
+      {deliveryPinOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+          <div className="bg-surface neomorph-raised rounded-[2rem] w-full max-w-md p-8 relative text-center">
+            <button
+              onClick={() => setDeliveryPinOrder(null)}
+              disabled={pinSubmitting}
+              className="absolute top-6 right-6 text-slate-500 hover:text-red-500 font-bold px-3 py-1 rounded-full neomorph-raised"
+            >
+              ✕
+            </button>
+            <h2 className="text-2xl font-bold mb-2">Enter Delivery PIN</h2>
+            <p className="text-muted text-sm font-medium mb-6">
+              Ask the buyer for their 4-digit delivery PIN for order #{deliveryPinOrder.ref}
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              autoFocus
+              value={pinInput}
+              onChange={(e) => {
+                setPinInput(e.target.value.replace(/\D/g, "").slice(0, 4));
+                setPinError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void submitDeliveryPin();
+              }}
+              placeholder="••••"
+              className="w-full text-center text-3xl font-black tracking-[0.5em] bg-surface neomorph-inset rounded-xl px-4 py-4 outline-none text-main"
+            />
+            {pinError && <p className="mt-3 text-xs font-bold text-red-500">{pinError}</p>}
+            <div className="flex gap-3 mt-8">
+              <button
+                onClick={() => setDeliveryPinOrder(null)}
+                disabled={pinSubmitting}
+                className="flex-1 py-3 rounded-xl font-bold text-main neomorph-raised active:neomorph-inset transition-all disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={submitDeliveryPin}
+                disabled={pinSubmitting || pinInput.length !== 4}
+                className="flex-1 py-3 rounded-xl font-bold bg-primary text-white neomorph-raised active:neomorph-inset transition-all disabled:opacity-50"
+              >
+                {pinSubmitting ? "Confirming..." : "Confirm Delivery"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
