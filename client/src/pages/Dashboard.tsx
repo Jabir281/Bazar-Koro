@@ -66,6 +66,8 @@ interface DriverOrder {
   };
   distanceKm?: number;
   dropOffDistanceKm?: number;
+  estimatedMinutes?: number;
+  hasDistance?: boolean;
   deliveryFee?: number;
 }
 
@@ -112,9 +114,9 @@ export default function Dashboard() {
     fetchUserData();
   }, [selectedRole]);
 
-  // Auto-refresh driver overview every 30 seconds when online
+  // Auto-refresh driver overview every 30 seconds while in driver mode
   useEffect(() => {
-    if (selectedRole !== 'driver' || !driverOverview?.isOnline) return;
+    if (selectedRole !== 'driver') return;
 
     const interval = setInterval(async () => {
       const token = localStorage.getItem('token');
@@ -136,7 +138,7 @@ export default function Dashboard() {
     }, 30000);
 
     return () => clearInterval(interval);
-  }, [selectedRole, driverOverview?.isOnline]);
+  }, [selectedRole]);
 
   // Request geolocation permission and update location periodically
   useEffect(() => {
@@ -773,6 +775,69 @@ export default function Dashboard() {
                                 {nextAction.label}
                               </button>
                             )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="neomorph-raised rounded-3xl p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-xl font-bold">Available Orders</h2>
+                  <span className="text-xs font-bold text-muted uppercase tracking-widest">{driverOverview.availableOrders.length} waiting</span>
+                </div>
+                {driverOverview.availableOrders.length === 0 ? (
+                  <div className="text-sm text-muted">No orders waiting for pickup right now.</div>
+                ) : (
+                  <div className="space-y-4">
+                    {driverOverview.availableOrders.map((order) => {
+                      const store = order.storeInfo;
+                      return (
+                        <div key={order._id} className="border border-primary/10 rounded-3xl p-4 neomorph-inset">
+                          <div className="flex items-start justify-between gap-3 mb-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-main truncate">Order #{order._id.slice(-6).toUpperCase()}</p>
+                              <p className="text-xs text-muted">
+                                {store ? `${store.name}${store.city ? ` · ${store.city}` : ''}` : 'Store pickup'}
+                              </p>
+                            </div>
+                            <span className="text-sm font-extrabold text-primary shrink-0">৳{(order.deliveryFee ?? 0).toFixed(2)}</span>
+                          </div>
+                          <div className="text-xs text-muted mb-3">
+                            {order.lines.map((line) => `${line.name} x${line.qty}`).join(', ') || 'No items'}
+                          </div>
+                          <div className="flex items-center justify-between gap-3">
+                            <p className="text-xs font-semibold text-muted">
+                              {order.hasDistance
+                                ? `~${order.distanceKm} km · ~${order.estimatedMinutes} min away`
+                                : 'Distance unavailable'}
+                            </p>
+                            <button
+                              onClick={async () => {
+                                const token = localStorage.getItem('token');
+                                if (!token) return;
+                                const res = await fetch(`/api/orders/${order._id}/status`, {
+                                  method: 'PATCH',
+                                  headers: {
+                                    'Content-Type': 'application/json',
+                                    'Authorization': `Bearer ${token}`,
+                                    'x-active-role': 'driver'
+                                  },
+                                  body: JSON.stringify({ status: 'claimed' })
+                                });
+                                const data = await res.json().catch(() => null);
+                                if (res.ok) {
+                                  fetchUserData();
+                                } else {
+                                  alert(data?.error || 'Failed to claim order');
+                                }
+                              }}
+                              className="bg-primary text-white px-4 py-2 rounded-xl text-sm font-bold active:scale-95 transition-transform"
+                            >
+                              Claim Delivery
+                            </button>
                           </div>
                         </div>
                       );

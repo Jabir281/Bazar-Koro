@@ -99,16 +99,18 @@ export const driverOverviewRoute = async (req: AuthedRequest, res: Response) => 
     const hasDriverLocation = driverLat && driverLng && (driverLat !== 0 || driverLng !== 0);
 
     // Fetch available orders with store location
+    // Note: intentionally NO distance/location filter — every ready order
+    // from every store is offered to all drivers, regardless of proximity.
     const availableOrders = await Order.find({
       status: 'ready_for_pickup',
       'delivery.driverId': null
     })
+      .select('-delivery.deliveryPin')
       .populate({
         path: 'lines.storeId',
         select: 'location name'
       })
-      .sort({ createdAt: -1 })
-      .limit(20);
+      .sort({ createdAt: -1 });
 
     // Enrich orders with Google Maps distance and delivery fee
     const enrichedOrders = await Promise.all(
