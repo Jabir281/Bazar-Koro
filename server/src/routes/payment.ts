@@ -19,6 +19,12 @@ import Product from '../models/Product.js';
 const router = express.Router();
 
 // ==========================================
+// TEST MODE: Skip Stripe and instantly accept payment.
+// Set to false (or remove the early returns below) to re-enable Stripe.
+// ==========================================
+const PAYMENT_BYPASS = true;
+
+// ==========================================
 // LAZY INITIALIZE STRIPE (Cached & Safe)
 // ==========================================
 let stripeInstance: Stripe | null = null;
@@ -109,6 +115,16 @@ router.post(
         marketerId: validMarketerId,
         commissionAmount: marketerCommission
       });
+
+      // TEST MODE: skip Stripe, jump straight to the app's success page
+      if (PAYMENT_BYPASS) {
+        console.log("🧪 TEST MODE: Skipping Stripe, instantly accepting payment for order", order._id);
+        return res.json({
+          url: `${env.clientUrl}/success?orderId=${order._id}`,
+          orderId: order._id,
+          testMode: true,
+        });
+      }
 
       const stripeLineItems: any[] = lineItems.map((item) => ({
         price_data: {
@@ -258,6 +274,16 @@ router.post(
         durationDays,
         status: 'pending'
       });
+
+      // TEST MODE: skip Stripe, jump straight to the app's success page
+      if (PAYMENT_BYPASS) {
+        console.log("🧪 TEST MODE: Skipping Stripe, instantly launching campaign", campaign._id);
+        return res.json({
+          url: `${env.clientUrl}/success?campaignId=${campaign._id}`,
+          campaignId: campaign._id,
+          testMode: true,
+        });
+      }
 
       const stripe = getStripe();
 
